@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Побег из Села Молочного</title>
+    <style>
+        body { margin: 0; overflow: hidden; background: #87CEEB; font-family: 'Arial', sans-serif; touch-action: none; }
+        #ui { position: absolute; top: 0; left: 0; width: 100%; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; background: rgba(0,0,0,0.8); color: white; z-index: 10; text-align: center; }
+        #menu h1 { font-size: 2.5rem; color: #ffeb3b; text-shadow: 4px 4px #000; }
+        .btn { padding: 20px 60px; font-size: 2rem; background: #4CAF50; border: none; color: white; cursor: pointer; border-radius: 50px; box-shadow: 0 6px #2e7d32; margin-top: 20px; }
+        .footer { position: absolute; bottom: 20px; font-size: 1.1rem; font-weight: bold; color: #fff; }
+        #score { position: absolute; top: 20px; width: 100%; text-align: center; font-size: 2.5rem; color: white; font-weight: bold; text-shadow: 3px 3px #000; display: none; z-index: 5; }
+    </style>
+</head>
+<body>
+
+<div id="score">0м</div>
+
+<div id="ui">
+    <div id="menu">
+        <h1>СЕЛО МОЛОЧНОЕ:<br>АТАКА ПАУКА</h1>
+        <p>Уворачивайся от мемов!<br>Свайп влево/вправо</p>
+        <button class="btn" onclick="startGame()">ИГРАТЬ</button>
+    </div>
+    <div class="footer">Создатель игры: Nekit</div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/gh/mrdoob/three.js@r128/examples/js/loaders/GLTFLoader.js"></script>
+
+<script>
+    let scene, camera, renderer, player, spider, road, clock, mixer;
+    let isGameRunning = false, score = 0, lane = 0, obstacles = [];
+    
+    const listener = new THREE.AudioListener();
+    const bgMusic = new THREE.Audio(listener);
+    const audioLoader = new THREE.AudioLoader();
+    const textureLoader = new THREE.TextureLoader();
+
+    // Настройки ресурсов
+    const MY_MEMES = ['meme1.png', 'meme2.png', 'meme3.png'];
+    const DEFAULT_MEME = 'https://threejs.org/examples/textures/uv_grid_opengl.jpg';
+
+    function init() {
+        scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x87CEEB);
+        scene.fog = new THREE.Fog(0x87CEEB, 15, 100);
+
+        camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+        camera.position.set(0, 5, 12);
+        camera.add(listener);
+
+        renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(window.devicePixelRatio);
+        document.body.appendChild(renderer.domElement);
+        clock = new THREE.Clock();
+
+        scene.add(new THREE.AmbientLight(0xffffff, 1));
+
+        // Дорога (Село)
+        const roadGeo = new THREE.PlaneGeometry(16, 1000);
+        const roadMat = new THREE.MeshPhongMaterial({ color: 0x4a7023 });
+        road = new THREE.Mesh(roadGeo, roadMat);
+        road.rotation.x = -Math.PI / 2;
+        scene.add(road);
+
+        // Игрок
+        player = new THREE.Mesh(
+            new THREE.BoxGeometry(1.5, 2.5, 1.5),
+            new THREE.MeshPhongMaterial({ color: 0x2196F3 })
+        );
+        player.position.y = 1.25;
+        scene.add(player);
+
+        // ЗАГРУЗКА ПАУКА
+        const loader = new THREE.GLTFLoader();
+        loader.load('Spider.glb', (gltf) => {
+            spider = gltf.scene;
+            spider.scale.set(4, 4, 4);
+            spider.position.set(0, 0, 18);
+            spider.rotation.y = Math.PI;
+            if (gltf.animations.length > 0) {
+                mixer = new THREE.AnimationMixer(spider);
+                mixer.clipAction(gltf.animations[0]).play();
+            }
+            scene.add(spider);
+        }, undefined, () => {
+            console.log("Файл Spider.glb не найден, используем заполнитель");
+            // Создаем временного "паука" из сфер, если файла нет
+            spider = new THREE.Group();
+            const body = new THREE.Mesh(new THREE.SphereGeometry(2), new THREE.MeshPhongMaterial({color: 0x111111}));
+            spider.add(body);
+            spider.position.set(0, 2, 18);
+            scene.add(spider);
+        });
+
+        // Загрузка музыки
+        audioLoader.load('music.mp3', (buffer) => {
+            bgMusic.setBuffer(buffer);
+            bgMusic.setLoop(true);
+            bgMusic.setVolume(0.4);
+        });
+
+        setupControls();
+    }
+
+    function setupControls() {
+        let startX = 0;
+        window.addEventListener('touchstart', e => startX = e.touches[0].clientX);
+        window.addEventListener('touchend', e => {
+            let diff = startX - e.changedTouches[0].clientX;
+            if (diff > 50 && lane > -1) lane--;
+            if (diff < -50 && lane < 1) lane++;
+        });
+        window.addEventListener('keydown', e => {
+            if (e.key === "ArrowLeft" && lane > -1) lane--;
+            if (e.key === "ArrowRight" && lane < 1) lane++;
+        });
+    }
+
+    function spawnObstacle() {
+        if (!isGameRunning) return;
+        
+        const isMyMeme = Math.random() > 0.2;
+        const texUrl = isMyMeme ? MY_MEMES[Math.floor(Math.random()*MY_MEMES.length)] : DEFAULT_MEME;
+        
+        const tex = textureLoader.load(texUrl, undefined, undefined, () => textureLoader.load(DEFAULT_MEME));
+        const obstacle = new THREE.Mesh(
+            new THREE.PlaneGeometry(3.5, 3.5),
+            new THREE.MeshBasicMaterial({ map: tex, transparent: true, side: THREE.DoubleSide })
+        );
+        
+        obstacle.position.set([-5, 0, 5][Math.floor(Math.random()*3)], 1.75, -100);
+        scene.add(obstacle);
+        obstacles.push(obstacle);
+        
+        setTimeout(spawnObstacle, Math.max(500, 1800 - score/15));
+    }
+
+    function startGame() {
+        document.getElementById('ui').style.display = 'none';
+        document.getElementById('score').style.display = 'block';
+        isGameRunning = true;
+        try { bgMusic.play(); } catch(e) {}
+        spawnObstacle();
+        animate();
+    }
+
+    function animate() {
+        if (!isGameRunning) return;
+        requestAnimationFrame(animate);
+        const delta = clock.getDelta();
+
+        // Плавное движение
+        player.position.x += (lane * 5 - player.position.x) * 0.15;
+        
+        // Бег дороги
+        road.position.z += (35 + score/100) * delta;
+        if (road.position.z > 100) road.position.z = 0;
+
+        // Паук преследует
+        if (spider) {
+            spider.position.z = 15 + Math.sin(Date.now() * 0.004) * 3;
+            spider.position.x = player.position.x * 0.7;
+            if (mixer) mixer.update(delta);
+        }
+
+        // Мемы
+        for (let i = obstacles.length - 1; i >= 0; i--) {
+            obstacles[i].position.z += (35 + score/100) * delta;
+            
+            // Проверка столкновения (хитбокс)
+            if (obstacles[i].position.z > -1.5 && obstacles[i].position.z < 1.5) {
+                if (Math.abs(obstacles[i].position.x - player.position.x) < 2.5) {
+                    gameOver();
+                }
+            }
+            if (obstacles[i].position.z > 30) {
+                scene.remove(obstacles[i]);
+                obstacles.splice(i, 1);
+            }
+        }
+
+        score++;
+        document.getElementById('score').innerText = Math.floor(score/10) + "м";
+        renderer.render(scene, camera);
+    }
+
+    function gameOver() {
+        isGameRunning = false;
+        bgMusic.stop();
+        alert("ПАУК ИЗ МОЛОЧНОГО ТЕБЯ ПОЙМАЛ!\nДистанция: " + Math.floor(score/10) + "м");
+        location.reload();
+    }
+
+    window.onload = init;
+</script>
+</body>
+</html>
